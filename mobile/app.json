@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Meta Leads PoC",
+    "slug": "meta-leads-poc",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": { "backgroundColor": "#f4f7fb" },
+    "ios": { "supportsTablet": true },
+    "android": { "package": "com.example.metaleadspoc", "usesCleartextTraffic": true }
+  }
+}

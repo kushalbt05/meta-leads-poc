@@ -1,0 +1,121 @@
+const http = require('node:http');
+const path = require('node:path');
+const { LeadStore } = require('./store');
+const { fetchMetaLead } = require('./meta');
+
+loadDotEnv(path.join(__dirname, '..', '.env'));
+
+let SocketServer;
+try { ({ Server: SocketServer } = require('socket.io')); } catch { /* built-in SSE mode remains available */ }
+
+const PORT = Number(process.env.PORT || 4000);
+const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || 'local-demo-token';
+const PAGE_ID = process.env.META_PAGE_ID || '';
+const dataPath = process.env.LEADS_FILE || path.join(__dirname, '..', 'data', 'leads.json');
+const store = new LeadStore(dataPath);
+const clients = new Set();
+const io = SocketServer ? new SocketServer({ cors: { origin: '*' } }) : null;
+if (io) io.on('connection', (socket) => socket.emit('leads:initial', store.list()));
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.writeHead(204).end();
+
+  if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true, service: 'meta-leads-backend' });
+  if (req.method === 'GET' && url.pathname === '/api/leads') return json(res, 200, { leads: store.list() });
+  if (req.method === 'GET' && url.pathname === '/api/events' && url.searchParams.get('stream') === '1') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write(`event: leads:initial\ndata: ${JSON.stringify(store.list())}\n\n`);
+    clients.add(res);
+    req.on('close', () => clients.delete(res));
+    return;
+  }
+  if (url.pathname === '/socket.io/' && !SocketServer) return res.writeHead(501).end('Install backend dependencies to enable Socket.IO.');
+
+  // Meta uses this GET request to verify the webhook URL before subscribing it.
+  if (req.method === 'GET' && url.pathname === '/webhooks/meta') {
+    if (url.searchParams.get('hub.mode') === 'subscribe' && url.searchParams.get('hub.verify_token') === VERIFY_TOKEN && url.searchParams.has('hub.challenge')) {
+      res.writeHead(200, { 'Content-Type': 'text/plain' }).end(url.searchParams.get('hub.challenge'));
+    } else res.writeHead(403).end();
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/demo/leads') {
+    try {
+      const body = await readJson(req);
+      const lead = store.add({ name: clean(body.name, 'Demo Lead'), email: clean(body.email, 'demo@example.com'), phone: clean(body.phone, '+1 555 010 1234'), source: 'simulation', createdTime: new Date().toISOString() });
+      broadcast('lead:new', lead);
+      return json(res, 201, { lead });
+    } catch (error) { return json(res, 400, { error: error.message }); }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/webhooks/meta') {
+    let body;
+    try { body = await readJson(req); } catch (error) { console.error('Invalid webhook JSON:', error.message); return res.writeHead(400).end(); }
+    res.writeHead(200).end(); // Acknowledge quickly; process events asynchronously.
+    processMetaNotification(body).catch((error) => console.error('Webhook processing failed:', error.message));
+    return;
+  }
+
+  res.writeHead(404).end('Not found');
+});
+if (io) io.attach(server);
+
+function broadcast(event, payload) {
+  if (io) io.emit(event, payload);
+  const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const response of clients) response.write(frame);
+}
+
+function loadDotEnv(file) {
+  try {
+    for (const line of require('node:fs').readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+      if (match && process.env[match[1]] === undefined) process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+    }
+  } catch { /* .env is optional */ }
+}
+
+async function processMetaNotification(body) {
+  for (const entry of Array.isArray(body?.entry) ? body.entry : []) {
+    for (const change of entry.changes || []) {
+      if (change.field !== 'leadgen') continue;
+      const leadId = change.value?.leadgen_id;
+      const pageId = String(change.value?.page_id || entry.id || '');
+      if (!leadId || (PAGE_ID && pageId !== PAGE_ID)) continue;
+      try {
+        const fields = await fetchMetaLead(leadId);
+        const webhookTime = Number(change.value?.created_time);
+        const createdTime = fields.createdTime || (Number.isFinite(webhookTime) && webhookTime > 0 ? new Date(webhookTime * 1000).toISOString() : undefined);
+        const lead = store.add({ ...fields, source: 'meta', leadId, pageId, createdTime });
+        broadcast('lead:new', lead);
+      } catch (error) { console.error(`Could not retrieve Meta lead ${leadId}:`, error.message); }
+    }
+  }
+}
+
+function clean(value, fallback) {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : fallback;
+}
+
+function json(res, status, value) {
+  res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => { raw += chunk; if (raw.length > 1024 * 1024) reject(new Error('Request body too large')); });
+    req.on('end', () => { try { resolve(JSON.parse(raw || '{}')); } catch { reject(new Error('Invalid JSON')); } });
+    req.on('error', reject);
+  });
+}
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Meta Leads backend listening on http://localhost:${PORT}`);
+  console.log(`Webhook callback: http://localhost:${PORT}/webhooks/meta`);
+  console.log(`Meta verify token: ${VERIFY_TOKEN === 'local-demo-token' ? 'local-demo-token (change before Meta setup)' : 'configured'}`);
+  console.log(`Realtime: ${io ? 'Socket.IO and ' : ''}GET /api/events?stream=1 (SSE)`);
+});
