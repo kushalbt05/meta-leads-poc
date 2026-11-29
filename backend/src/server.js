@@ -1,5 +1,6 @@
 const http = require('node:http');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { LeadStore } = require('./store');
 const { fetchMetaLead } = require('./meta');
 
@@ -52,8 +53,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/webhooks/meta') {
+    let rawBody;
+    try { rawBody = await readBody(req); } catch (error) { console.error('Invalid webhook body:', error.message); return res.writeHead(400).end(); }
+    if (!validMetaSignature(rawBody, req.headers['x-hub-signature-256'])) return res.writeHead(401).end();
     let body;
-    try { body = await readJson(req); } catch (error) { console.error('Invalid webhook JSON:', error.message); return res.writeHead(400).end(); }
+    try { body = JSON.parse(rawBody.toString('utf8')); } catch { return res.writeHead(400).end(); }
     res.writeHead(200).end(); // Acknowledge quickly; process events asynchronously.
     processMetaNotification(body).catch((error) => console.error('Webhook processing failed:', error.message));
     return;
@@ -105,12 +109,25 @@ function json(res, status, value) {
 }
 
 function readJson(req) {
+  return readBody(req).then((raw) => JSON.parse(raw.toString('utf8')));
+}
+
+function readBody(req) {
   return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', (chunk) => { raw += chunk; if (raw.length > 1024 * 1024) reject(new Error('Request body too large')); });
-    req.on('end', () => { try { resolve(JSON.parse(raw || '{}')); } catch { reject(new Error('Invalid JSON')); } });
+    const chunks = [];
+    let length = 0;
+    req.on('data', (chunk) => { length += chunk.length; if (length > 1024 * 1024) { reject(new Error('Request body too large')); req.destroy(); return; } chunks.push(chunk); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
+}
+
+function validMetaSignature(rawBody, supplied) {
+  const secret = process.env.META_APP_SECRET;
+  if (!secret) return true; // Local demo; configure the App Secret for a live webhook.
+  if (typeof supplied !== 'string' || !/^sha256=[a-f0-9]{64}$/i.test(supplied)) return false;
+  const expected = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(supplied));
 }
 
 server.listen(PORT, '0.0.0.0', () => {

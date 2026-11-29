@@ -53,7 +53,7 @@ Simulation entries are local examples; they are not Meta leads.
 
 ## Connect Meta
 
-1. Create `backend/.env` from the example. Set a private random `META_VERIFY_TOKEN` and `META_PAGE_ACCESS_TOKEN`. Optionally set `META_PAGE_ID` to ignore events from other Pages. Keep `.env` private; it is ignored by git.
+1. Create `backend/.env` from the example. Set a private random `META_VERIFY_TOKEN`, `META_APP_SECRET`, and `META_PAGE_ACCESS_TOKEN`. Optionally set `META_PAGE_ID` to ignore events from other Pages. Keep `.env` private; it is ignored by git. When an App Secret is configured, the backend checks Meta's `X-Hub-Signature-256` before accepting notifications.
 2. Deploy/tunnel the backend over public HTTPS. Set the `mobile/.env` URL to the public backend URL only if the phone needs to reach that deployment.
 3. In the Meta app dashboard, add Webhooks, select the Page object, and subscribe the `leadgen` field. Set callback URL to `https://<host>/webhooks/meta` and verification token to the exact `META_VERIFY_TOKEN` value.
 4. Install/subscribe the app on the test Page's `leadgen` field. Meta documents Page access and permissions including `leads_retrieval`, `pages_manage_metadata`, `pages_show_list`, `pages_read_engagement`, and `ads_management`; availability depends on your app/Page access. Use Meta's Lead Ads Testing Tool to submit a test lead.

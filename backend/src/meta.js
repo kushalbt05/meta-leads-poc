@@ -1,4 +1,5 @@
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v27.0';
+const crypto = require('node:crypto');
 
 async function fetchMetaLead(leadId) {
   const token = process.env.META_PAGE_ACCESS_TOKEN;
@@ -7,6 +8,9 @@ async function fetchMetaLead(leadId) {
   const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(leadId)}`);
   url.searchParams.set('fields', 'id,created_time,field_data,form_id,ad_id');
   url.searchParams.set('access_token', token);
+  if (process.env.META_APP_SECRET) {
+    url.searchParams.set('appsecret_proof', crypto.createHmac('sha256', process.env.META_APP_SECRET).update(token).digest('hex'));
+  }
 
   const response = await fetch(url);
   const data = await response.json();
