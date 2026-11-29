@@ -10,7 +10,7 @@ type Lead = {
   id: string; name: string; email: string; phone: string; source: 'meta' | 'simulation'; createdTime: string;
 };
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000';
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4123';
 
 export default function App() {
   const [leads, setLeads] = useState<Lead[]>([]);

@@ -8,7 +8,7 @@ loadDotEnv(path.join(__dirname, '..', '.env'));
 let SocketServer;
 try { ({ Server: SocketServer } = require('socket.io')); } catch { /* built-in SSE mode remains available */ }
 
-const PORT = Number(process.env.PORT || 4000);
+const PORT = Number(process.env.PORT || 4123);
 const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || 'local-demo-token';
 const PAGE_ID = process.env.META_PAGE_ID || '';
 const dataPath = process.env.LEADS_FILE || path.join(__dirname, '..', 'data', 'leads.json');

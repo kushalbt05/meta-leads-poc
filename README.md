@@ -23,7 +23,7 @@ npm run start:backend
 
 Start the backend directly with `node backend/src/server.js`. The webhook, health check, lead list, simulation endpoint and Server-Sent Events are built with Node's built-in modules and do not require npm packages. In `mobile/.env`, keep `EXPO_PUBLIC_REALTIME=sse` to use this fallback with the Expo app; set it to `socketio` (or remove it) when running with installed backend packages.
 
-The API is on `http://localhost:4000`. Confirm it with `http://localhost:4000/health`.
+The API is on `http://localhost:4123`. Confirm it with `http://localhost:4123/health`.
 
 **Terminal 2 — mobile app**
 
@@ -33,9 +33,9 @@ copy mobile/.env.example mobile/.env
 
 Edit `mobile/.env` and set `EXPO_PUBLIC_API_URL` to the computer's address reachable from the device:
 
-- Android emulator: `http://10.0.2.2:4000`
-- iOS simulator: `http://localhost:4000`
-- Physical phone: `http://<computer-LAN-IP>:4000` (phone and computer on the same Wi-Fi)
+- Android emulator: `http://10.0.2.2:4123`
+- iOS simulator: `http://localhost:4123`
+- Physical phone: `http://<computer-LAN-IP>:4123` (phone and computer on the same Wi-Fi)
 
 Install the mobile dependencies (`npm install`) when registry access is available, then run:
 
@@ -46,7 +46,7 @@ npm run start:mobile
 Scan the Expo QR code with Expo Go. Press **Simulate a test lead**; a DEMO lead should appear without refreshing. You can also trigger one from a terminal:
 
 ```sh
-curl -X POST http://localhost:4000/api/demo/leads -H "Content-Type: application/json" -d "{\"name\":\"Asha Example\",\"email\":\"asha@example.com\",\"phone\":\"+91 98765 43210\"}"
+curl -X POST http://localhost:4123/api/demo/leads -H "Content-Type: application/json" -d "{\"name\":\"Asha Example\",\"email\":\"asha@example.com\",\"phone\":\"+91 98765 43210\"}"
 ```
 
 Simulation entries are local examples; they are not Meta leads.
