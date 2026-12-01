@@ -1,8 +1,38 @@
-node_modules/
-.expo/
+# Local credentials and environment
 .env
 .env.*
 !.env.example
+!.env.*.example
+
+# Installed dependencies and generated app output
+node_modules/
+**/node_modules/
+.expo/
+**/.expo/
 dist/
 coverage/
-backend/data/
+web-build/
+
+# Local lead data, logs, and terminal output
+**/data/
+*.log
+*.err
+work-*
+
+# Local IDE and operating system files
+.idea/
+**/.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Per-workspace lockfiles are redundant; use the root workspace lockfile
+/backend/package-lock.json
+/mobile/package-lock.json
+
+# Signing material and certificates
+*.pem
+*.key
+*.jks
+*.keystore

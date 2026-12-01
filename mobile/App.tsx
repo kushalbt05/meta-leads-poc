@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, SafeAreaView, StatusBar, StyleSheet,
+  ActivityIndicator, Alert, FlatList, SafeAreaView, StatusBar, StyleSheet,
   Text, TouchableOpacity, View,
 } from 'react-native';
 import { io, Socket } from 'socket.io-client';
@@ -18,6 +18,8 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const demoLeadCount = useMemo(() => leads.filter((lead) => lead.source === 'simulation').length, [leads]);
   const countLabel = useMemo(() => `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'}`, [leads.length]);
 
   useEffect(() => {
@@ -33,6 +35,7 @@ export default function App() {
     if (process.env.EXPO_PUBLIC_REALTIME === 'sse') {
       const stream = new SseConnection(`${API_URL}/api/events?stream=1`, () => setConnected(true), () => setConnected(false));
       stream.addEventListener('leads:initial', (event) => setLeads((current) => mergeLeads(current, JSON.parse(event.data) as Lead[])));
+      stream.addEventListener('leads:replace', (event) => setLeads(JSON.parse(event.data) as Lead[]));
       stream.addEventListener('lead:new', (event) => setLeads((current) => mergeLeads([JSON.parse(event.data) as Lead], current)));
       return () => stream.close();
     }
@@ -42,6 +45,7 @@ export default function App() {
     socket.on('disconnect', () => setConnected(false));
     socket.on('connect_error', () => setConnected(false));
     socket.on('leads:initial', (initial: Lead[]) => setLeads((current) => mergeLeads(current, initial)));
+    socket.on('leads:replace', (updated: Lead[]) => setLeads(updated));
     socket.on('lead:new', (lead: Lead) => setLeads((current) => mergeLeads([lead], current)));
     return () => { socket?.disconnect(); };
   }, []);
@@ -58,6 +62,27 @@ export default function App() {
     } catch {
       setError(`Could not add demo lead. Check backend at ${API_URL}.`);
     } finally { setSending(false); }
+  }
+
+  function confirmClearDemoLeads() {
+    if (demoLeadCount === 0 || clearing) return;
+    Alert.alert('Clear demo entries?', `This removes ${demoLeadCount} DEMO ${demoLeadCount === 1 ? 'entry' : 'entries'} and keeps all META leads.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear demos', style: 'destructive', onPress: clearDemoLeads },
+    ]);
+  }
+
+  async function clearDemoLeads() {
+    setClearing(true);
+    try {
+      const response = await fetch(`${API_URL}/api/demo/leads`, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Could not clear demo leads');
+      const data = await response.json() as { leads: Lead[] };
+      setLeads(data.leads);
+      setError('');
+    } catch {
+      setError(`Could not clear demo entries. Check backend at ${API_URL}.`);
+    } finally { setClearing(false); }
   }
 
   return (
@@ -87,7 +112,11 @@ export default function App() {
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.sectionHeading}>
           <Text style={styles.sectionTitle}>Recent leads</Text>
-          <Text style={styles.sectionHint}>Updates automatically</Text>
+          {demoLeadCount > 0 ? (
+            <TouchableOpacity onPress={confirmClearDemoLeads} disabled={clearing} accessibilityRole="button" accessibilityLabel={`Clear ${demoLeadCount} demo entries`}>
+              <Text style={styles.clearDemoText}>{clearing ? 'Clearing…' : 'Clear demos'}</Text>
+            </TouchableOpacity>
+          ) : <Text style={styles.sectionHint}>Updates automatically</Text>}
         </View>
 
         {loading ? <ActivityIndicator style={styles.loader} color="#355eea" /> : (
@@ -153,6 +182,7 @@ const styles = StyleSheet.create({
   error: { backgroundColor: '#fff0ed', color: '#b24136', padding: 11, borderRadius: 10, marginBottom: 14, fontSize: 12 },
   sectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 13 },
   sectionTitle: { fontSize: 17, fontWeight: '800', color: '#1d2941' }, sectionHint: { fontSize: 11, color: '#9aa6ba' },
+  clearDemoText: { fontSize: 11, color: '#b47824', fontWeight: '800' },
   list: { paddingBottom: 12 }, emptyList: { flexGrow: 1, justifyContent: 'center' }, loader: { marginTop: 30 },
   empty: { alignItems: 'center', paddingHorizontal: 24, paddingVertical: 40 }, emptyIcon: { color: '#7895e9', fontSize: 34, marginBottom: 12 },
   emptyTitle: { color: '#26334e', fontWeight: '800', fontSize: 16, marginBottom: 5 }, emptyText: { color: '#8b97ab', textAlign: 'center', fontSize: 12, lineHeight: 19 },

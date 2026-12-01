@@ -31,6 +31,14 @@ class LeadStore {
     return lead;
   }
 
+  removeSimulated() {
+    const before = this.leads.length;
+    this.leads = this.leads.filter((lead) => lead.source !== 'simulation');
+    const removed = before - this.leads.length;
+    if (removed > 0) this.persist();
+    return removed;
+  }
+
   persist() {
     fs.writeFileSync(this.filePath, JSON.stringify(this.leads, null, 2), 'utf8');
   }

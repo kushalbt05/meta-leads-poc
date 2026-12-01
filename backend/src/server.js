@@ -20,9 +20,14 @@ if (io) io.on('connection', (socket) => socket.emit('leads:initial', store.list(
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.writeHead(204).end();
+
+  if (req.method === 'GET' && url.pathname === '/privacy') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Privacy notice | Meta Leads PoC Test Page</title><main style="max-width:720px;margin:3rem auto;padding:0 1rem;font:16px/1.6 system-ui,sans-serif"><h1>Privacy notice</h1><p>This test form is used only to demonstrate a Meta lead webhook and a React Native lead list.</p><h2>Information collected</h2><p>The form may collect a name, email address, and phone number that you choose to submit. For this demonstration, use synthetic test details only.</p><h2>How information is used</h2><p>Submitted details are sent through Meta's lead form and webhook to the local proof-of-concept backend so the live delivery flow can be demonstrated. The backend stores test leads in a local JSON file and shows them in the demonstration app.</p><h2>Retention</h2><p>Test lead data is retained only long enough to complete the demonstration and can be removed from the local data file afterward. Do not submit real personal information through this test form.</p><h2>Contact</h2><p>This is a demonstration page for Meta Leads PoC Test Page and is not intended for real customer lead collection.</p></main></html>`);
+    return;
+  }
 
   if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true, service: 'meta-leads-backend' });
   if (req.method === 'GET' && url.pathname === '/api/leads') return json(res, 200, { leads: store.list() });
@@ -52,13 +57,24 @@ const server = http.createServer(async (req, res) => {
     } catch (error) { return json(res, 400, { error: error.message }); }
   }
 
+  if (req.method === 'DELETE' && url.pathname === '/api/demo/leads') {
+    const removed = store.removeSimulated();
+    const leads = store.list();
+    broadcast('leads:replace', leads);
+    return json(res, 200, { removed, leads });
+  }
+
   if (req.method === 'POST' && url.pathname === '/webhooks/meta') {
     let rawBody;
     try { rawBody = await readBody(req); } catch (error) { console.error('Invalid webhook body:', error.message); return res.writeHead(400).end(); }
-    if (!validMetaSignature(rawBody, req.headers['x-hub-signature-256'])) return res.writeHead(401).end();
+    if (!validMetaSignature(rawBody, req.headers['x-hub-signature-256'])) {
+      console.error('Rejected Meta webhook: signature check failed.');
+      return res.writeHead(401).end();
+    }
     let body;
     try { body = JSON.parse(rawBody.toString('utf8')); } catch { return res.writeHead(400).end(); }
     res.writeHead(200).end(); // Acknowledge quickly; process events asynchronously.
+    console.log('Meta webhook notification received.');
     processMetaNotification(body).catch((error) => console.error('Webhook processing failed:', error.message));
     return;
   }
@@ -88,13 +104,21 @@ async function processMetaNotification(body) {
       if (change.field !== 'leadgen') continue;
       const leadId = change.value?.leadgen_id;
       const pageId = String(change.value?.page_id || entry.id || '');
-      if (!leadId || (PAGE_ID && pageId !== PAGE_ID)) continue;
+      if (!leadId) {
+        console.warn('Ignored Meta leadgen notification without a lead ID.');
+        continue;
+      }
+      if (PAGE_ID && pageId !== PAGE_ID) {
+        console.warn('Ignored Meta leadgen notification: Page ID does not match META_PAGE_ID.');
+        continue;
+      }
       try {
         const fields = await fetchMetaLead(leadId);
         const webhookTime = Number(change.value?.created_time);
         const createdTime = fields.createdTime || (Number.isFinite(webhookTime) && webhookTime > 0 ? new Date(webhookTime * 1000).toISOString() : undefined);
         const lead = store.add({ ...fields, source: 'meta', leadId, pageId, createdTime });
         broadcast('lead:new', lead);
+        console.log('Meta lead retrieved, stored, and broadcast to connected apps.');
       } catch (error) { console.error(`Could not retrieve Meta lead ${leadId}:`, error.message); }
     }
   }
