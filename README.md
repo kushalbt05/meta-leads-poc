@@ -2,6 +2,8 @@
 
 A small end-to-end demo: Meta lead webhook → Graph API lead lookup → JSON file store → Socket.IO → Expo React Native dashboard. A clearly marked local simulation endpoint is included so the live-update path can be demonstrated before Meta account setup is ready.
 
+[Try the interactive pipeline demo](https://kushalbt-meta-lead-pipeline.vercel.app/) — Send a sample lead, follow it to the dashboard, then retry the same event to see deduplication in action. This browser simulation uses sample data and requires no Meta or Expo setup.
+
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the system diagram, component responsibilities, data flow, endpoints, and PoC limitations.
 
 ## Requirements
